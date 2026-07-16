@@ -1,0 +1,47 @@
+name: garmin-sync
+
+# Pulls Garmin Connect activities + daily wellness and POSTs them to the Nextmind
+# ingest endpoint. Deliberately on GitHub Actions, not Vercel Cron: garminconnect
+# is a Python lib with a native TLS dependency (curl_cffi) and there is no official
+# Garmin API, so this cannot run in the serverless Node runtime.
+#
+# Auth: the token bundle is seeded ONCE locally (`python sync_garmin.py --login`,
+# which answers 2FA) and stored as the GARMIN_TOKEN_B64 secret. CI restores it and
+# the lib refreshes silently. Re-seed only if the refresh token expires (~1yr).
+on:
+  schedule:
+    - cron: "0 9 * * *" # 09:00 UTC = 05:00 ET, before context-rebuild (09:00) + brief (10:30)
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Days back to pull"
+        required: false
+        default: "3"
+
+concurrency:
+  group: garmin-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r scripts/garmin/requirements.txt
+
+      - name: Restore Garmin token bundle
+        run: |
+          mkdir -p "$HOME/.garminconnect"
+          echo "${{ secrets.GARMIN_TOKEN_B64 }}" | base64 -d | tar -xzf - -C "$HOME/.garminconnect"
+
+      - name: Run Garmin sync
+        run: python scripts/garmin/sync_garmin.py --days ${{ github.event.inputs.days || '3' }} --sink supabase
+        env:
+          GARMIN_INGEST_URL: ${{ secrets.GARMIN_INGEST_URL }}
+          GARMIN_INGEST_SECRET: ${{ secrets.SESSION_LOG_SECRET }}
