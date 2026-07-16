@@ -41,7 +41,7 @@ jobs:
           echo "${{ secrets.GARMIN_TOKEN_B64 }}" | base64 -d | tar -xzf - -C "$HOME/.garminconnect"
 
       - name: Run Garmin sync
-        run: python scripts/garmin/sync_garmin.py --days ${{ github.event.inputs.days || '3' }} --sink files
+        run: python scripts/garmin/sync_garmin.py --days ${{ github.event.inputs.days || '3' }} --sink supabase
         env:
           GARMIN_INGEST_URL: ${{ secrets.GARMIN_INGEST_URL }}
           GARMIN_INGEST_SECRET: ${{ secrets.SESSION_LOG_SECRET }}
