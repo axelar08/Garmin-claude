@@ -395,18 +395,72 @@ def sink_files(wellness: list, activities: list, out_dir: Path, dry_run: bool) -
 def sink_supabase(wellness: list, activities: list) -> None:
     import requests
 
-    url = os.environ.get("GARMIN_INGEST_URL")
-    secret = os.environ.get("GARMIN_INGEST_SECRET") or os.environ.get("SESSION_LOG_SECRET")
+    url = os.environ.get("GARMIN_INGEST_URL")  # Din Supabase URL (t.ex. https://xxx.supabase.co)
+    secret = os.environ.get("GARMIN_INGEST_SECRET") or os.environ.get("SESSION_LOG_SECRET")  # Din anon-nyckel
+
     if not url or not secret:
         sys.exit("--sink supabase needs GARMIN_INGEST_URL and GARMIN_INGEST_SECRET.")
-    resp = requests.post(
-        url,
-        json={"activities": activities, "wellness": wellness},
-        headers={"Authorization": f"Bearer {secret}"},
-        timeout=60,
-    )
-    resp.raise_for_status()
-    print(f"ingest OK: {resp.status_code}")
+
+    # Rensa bort snedstreck i slutet om det finns
+    url = url.rstrip("/")
+
+    headers = {
+        "apikey": secret,
+        "Authorization": f"Bearer {secret}",
+        "Content-Type": "application/json",
+        "Prefer": "resolution=merge-duplicates"  # Gör en UPSERT baserat på primärnyckel
+    }
+
+    # 1. Skicka aktiviteter till Supabase
+    if activities:
+        formatted_activities = []
+        for a in activities:
+            formatted_activities.append({
+                "activity_id": a["id"],
+                "activity_name": a["name"],
+                "activity_type": a["type"],
+                "start_time": a["start_local"],
+                "distance": a["distance_m"],
+                "duration": a["duration_s"],
+                "raw_data": a  # Sparar hela JSON-objektet
+            })
+
+        print("Sending activities to Supabase...")
+        resp = requests.post(
+            f"{url}/rest/v1/garmin_activities",
+            json=formatted_activities,
+            headers=headers,
+            timeout=60,
+        )
+        resp.raise_for_status()
+
+    # 2. Skicka wellness-data till Supabase
+    if wellness:
+        formatted_wellness = []
+        for w in wellness:
+            if not has_data(w):
+                continue
+            formatted_wellness.append({
+                "summary_date": w["day"],
+                "steps": w["steps"],
+                "sleep_seconds": w["sleep_seconds"],
+                "body_battery_min": w["body_battery_low"],
+                "body_battery_max": w["body_battery_high"],
+                "resting_heart_rate": w["resting_hr"],
+                "raw_data": w  # Sparar hela JSON-objektet
+            })
+
+        if formatted_wellness:
+            print("Sending wellness data to Supabase...")
+            resp = requests.post(
+                f"{url}/rest/v1/garmin_wellness",
+                json=formatted_wellness,
+                headers=headers,
+                timeout=60,
+            )
+            resp.raise_for_status()
+
+    print("Ingest to Supabase OK")
 
 
 # --------------------------------------------------------------------------- #
